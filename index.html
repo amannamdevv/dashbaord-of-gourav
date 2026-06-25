@@ -1,0 +1,1658 @@
+{% extends "base.html" %}
+
+{% block title %}DG Monitoring Dashboard — DeviceHub{% endblock %}
+{% block page_title %}DG Monitoring Dashboard{% endblock %}
+{% block breadcrumb %}Home / <span>Devices Overview</span>{% endblock %}
+
+{% block extra_css %}
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+<style>
+/* ============================================================
+   CORE CARD & LAYOUT
+   ============================================================ */
+.card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 20px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.05), 0 0 0 0 transparent;
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+/* ============================================================
+   SUMMARY CARDS
+   ============================================================ */
+.summary-card-dash { min-height: 120px; }
+.summary-card-dash:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 16px 36px rgba(0,0,0,0.10);
+    border-color: rgba(14,165,233,0.3);
+}
+
+/* ============================================================
+   DEVICE LIST ROW
+   ============================================================ */
+.device-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 18px 20px;
+    border-radius: 16px;
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    transition: all 0.2s ease;
+    gap: 16px;
+    position: relative;
+    overflow: hidden;
+}
+
+/* left accent bar */
+.device-row::before {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 3px;
+    border-radius: 3px 0 0 3px;
+    background: transparent;
+    transition: background 0.2s ease;
+}
+.device-row:hover::before { background: var(--accent); }
+.device-row:hover {
+    background: rgba(14,165,233,0.02);
+    border-color: rgba(14,165,233,0.2);
+    box-shadow: 0 4px 16px rgba(14,165,233,0.08);
+}
+
+/* ============================================================
+   COLUMN DEFINITIONS (UNCHANGED IDs/CLASSES)
+   ============================================================ */
+.col-index {
+    width: 52px; min-width: 52px;
+    display: flex; justify-content: center; align-items: center;
+    flex-shrink: 0;
+}
+.col-status  { width: 100px; flex-shrink: 0; }
+.col-dg      { width: 90px;  flex-shrink: 0; text-align: center; }
+.col-motion  { width: 90px;  flex-shrink: 0; text-align: center; }
+.col-speed   { width: 90px;  flex-shrink: 0; }
+.col-battery { width: 100px; flex-shrink: 0; }
+.col-signal  { width: 60px;  flex-shrink: 0; }
+.col-device  { flex: 1 1 200px; min-width: 180px; }
+.col-address { flex: 2 1 250px; min-width: 200px; }
+.col-time    { flex: 1 1 150px; min-width: 140px; }
+.col-alarm   { flex: 1 1 120px; min-width: 100px; }
+
+.address-cell {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* ============================================================
+   BADGES
+   ============================================================ */
+.badge {
+    padding: 5px 13px; border-radius: 20px;
+    font-size: 11.5px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 6px;
+    width: fit-content; letter-spacing: 0.2px;
+}
+.online  { background: rgba(16,185,129,.12); color: #059669; border: 1px solid rgba(16,185,129,.2); }
+.offline { background: rgba(239,68,68,.10);  color: #dc2626; border: 1px solid rgba(239,68,68,.2); }
+.moving  { background: rgba(245,158,11,.12); color: #d97706; border: 1px solid rgba(245,158,11,.2); }
+.unknown { background: rgba(100,116,139,.10);color: #64748b; border: 1px solid rgba(100,116,139,.2); }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.green  { background: #10b981; box-shadow: 0 0 0 2px rgba(16,185,129,.25); }
+.red    { background: #ef4444; box-shadow: 0 0 0 2px rgba(239,68,68,.25); }
+.orange { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245,158,11,.25); }
+.gray   { background: #94a3b8; }
+
+/* ============================================================
+   BUTTONS
+   ============================================================ */
+.btn {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 18px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all 0.2s ease;
+    font-family: 'Inter', sans-serif;
+}
+.btn:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(14,165,233,0.05);
+    transform: translateY(-1px);
+}
+.btn.active {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 700;
+    border-color: var(--accent);
+    box-shadow: 0 4px 12px rgba(14,165,233,0.35);
+}
+
+/* ============================================================
+   SEARCH INPUT
+   ============================================================ */
+.search {
+    background: var(--card-bg);
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 16px 10px 40px;
+    color: var(--text-primary);
+    width: 250px;
+    font-family: 'Inter', sans-serif;
+    font-size: 13.5px;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+}
+.search:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(14,165,233,0.15);
+}
+
+/* search wrapper with icon */
+.search-wrapper {
+    position: relative;
+    min-width: 250px;
+    flex-shrink: 0;
+}
+.search-wrapper::before {
+    content: '\f002';
+    font-family: 'Font Awesome 6 Free';
+    font-weight: 900;
+    position: absolute;
+    left: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-muted);
+    font-size: 12px;
+    pointer-events: none;
+}
+.search-wrapper .search { width: 100%; }
+
+/* ============================================================
+   CHARTS ROW
+   ============================================================ */
+.chart-flex { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.chart-info {
+    display: flex; flex-direction: column;
+    gap: 10px; font-size: 13px; color: var(--text-secondary);
+}
+.chart-item {
+    display: flex; align-items: center; gap: 8px;
+    cursor: pointer; padding: 6px 10px; border-radius: 8px;
+    transition: all 0.2s ease; font-size: 13px;
+}
+.chart-item:hover { background: rgba(14,165,233,0.07); color: var(--accent); }
+.chart-item.active {
+    background: rgba(14,165,233,0.1);
+    color: var(--accent); font-weight: 600;
+}
+.chart-flex canvas { max-width: 110px !important; max-height: 110px !important; }
+
+/* donut center */
+.alarm-chart-wrap { position: relative; width: 110px; height: 110px; flex-shrink: 0; }
+.alarm-center {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%); text-align: center;
+}
+.alarm-center-num { font-size: 22px; font-weight: 800; color: var(--text-primary); line-height: 1; }
+.alarm-center-label {
+    font-size: 8px; color: var(--text-muted); font-weight: 700;
+    margin-top: 3px; text-transform: uppercase; letter-spacing: 0.8px;
+}
+
+/* icon box */
+.icon-box {
+    width: 56px; height: 56px; border-radius: 16px;
+    display: flex; align-items: center; justify-content: center;
+}
+
+/* ============================================================
+   INDEX BADGE
+   ============================================================ */
+.index-badge {
+    width: 42px; height: 42px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; font-weight: 700;
+    background: linear-gradient(135deg, rgba(14,165,233,.12), rgba(56,189,248,.20));
+    color: #0284c7;
+    border: 1px solid rgba(14,165,233,.18);
+    box-shadow: 0 3px 10px rgba(14,165,233,.12), inset 0 1px 0 rgba(255,255,255,.5);
+    flex-shrink: 0;
+}
+
+/* ============================================================
+   CHARTS ROW GRID
+   ============================================================ */
+.charts-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin-bottom: 28px;
+}
+.charts-row .card { min-width: 0; }
+
+/* ============================================================
+   MAP + ACTIVITY LAYOUT
+   ============================================================ */
+.map-activity-wrapper {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 18px;
+    margin-bottom: 24px;
+}
+.map-card { padding: 0; overflow: hidden; }
+#map { height: 500px; width: 100%; }
+
+.activity-card { overflow: visible; }
+.activity-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    font-weight: 700;
+}
+.activity-header h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+
+#recentActivityList { overflow-y: auto; max-height: 900px; }
+#recentActivityList::-webkit-scrollbar { width: 4px; }
+#recentActivityList::-webkit-scrollbar-track { background: transparent; }
+#recentActivityList::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 20px; }
+
+/* ============================================================
+   ACTIVITY ITEMS
+   ============================================================ */
+.activity-item {
+    display: flex; gap: 12px;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s ease;
+}
+.activity-item:hover { background: rgba(14,165,233,0.03); }
+.activity-item:last-child { border-bottom: none; }
+
+.activity-icon {
+    width: 40px; height: 40px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+}
+.activity-content { flex: 1; min-width: 0; }
+.activity-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.activity-desc { font-size: 12px; margin-top: 2px; font-weight: 600; }
+.activity-time { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+
+/* activity tooltip */
+.activity-device { position: relative; }
+.activity-tooltip {
+    position: absolute; left: 0; top: 100%; margin-top: 8px;
+    width: 280px; background: var(--card-bg);
+    border: 1px solid var(--border); border-radius: 14px; padding: 12px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.14);
+    display: none; z-index: 9999;
+}
+.activity-device:hover .activity-tooltip { display: block; }
+.tooltip-title { font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--text-primary); }
+.tooltip-event {
+    display: flex; justify-content: space-between;
+    font-size: 11px; padding: 4px 0;
+    border-bottom: 1px solid var(--border);
+    color: var(--text-secondary);
+}
+.tooltip-event:last-child { border-bottom: none; }
+
+/* ============================================================
+   MAP LEGEND
+   ============================================================ */
+.map-legend {
+    position: absolute; top: 10px; right: 10px; z-index: 999;
+    background: rgba(255,255,255,0.96);
+    backdrop-filter: blur(10px);
+    border-radius: 14px; padding: 14px;
+    min-width: 130px;
+    box-shadow: 0 4px 16px rgba(0,0,0,.12);
+    border: 1px solid rgba(0,0,0,0.08);
+    font-size: 11px;
+}
+.map-legend-title { font-weight: 700; margin-bottom: 10px; color: #0f172a; font-size: 12px; }
+.legend-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: #374151; }
+.legend-row:last-child { margin-bottom: 0; }
+.legend-dot {
+    width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0;
+    border: 2px solid rgba(255,255,255,0.8);
+    box-shadow: 0 1px 4px rgba(0,0,0,.2);
+}
+.legend-red    { background: #ef4444; }
+.legend-blue   { background: #03AED2; }
+.legend-yellow { background: #F8DE22; border-color: rgba(0,0,0,0.1); }
+.legend-green  { background: #10b981; }
+
+/* ============================================================
+   DG PERFORMANCE SECTION
+   ============================================================ */
+.dg-performance-section {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+    margin: 24px 0;
+}
+.dg-performance-section .card {
+    padding: 0; overflow: hidden;
+    display: flex; flex-direction: column;
+    height: 450px; border-radius: 20px;
+    transition: transform 0.25s, box-shadow 0.25s;
+}
+.dg-performance-section .card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 14px 36px rgba(0,0,0,.09);
+}
+
+.section-title {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 10px;
+    padding: 16px 20px;
+    background: var(--card-bg);
+    border-bottom: 1px solid var(--border);
+    font-size: 14.5px; font-weight: 700;
+    color: var(--text-primary);
+}
+.section-title i { color: var(--accent); font-size: 14px; }
+
+#topMovingList, #topRunningList, #topIdleList {
+    flex: 1; overflow-y: auto; padding: 16px 18px;
+}
+#topMovingList::-webkit-scrollbar,
+#topRunningList::-webkit-scrollbar,
+#topIdleList::-webkit-scrollbar { width: 4px; }
+#topMovingList::-webkit-scrollbar-track,
+#topRunningList::-webkit-scrollbar-track,
+#topIdleList::-webkit-scrollbar-track { background: transparent; }
+#topMovingList::-webkit-scrollbar-thumb,
+#topRunningList::-webkit-scrollbar-thumb,
+#topIdleList::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 20px; }
+
+/* DG items */
+.dg-item { margin-bottom: 20px; }
+.dg-item:last-child { margin-bottom: 0; }
+.dg-head {
+    display: flex; justify-content: space-between;
+    align-items: center; gap: 10px; margin-bottom: 8px;
+}
+.dg-name {
+    font-size: 13px; font-weight: 600; color: var(--text-primary);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dg-value { font-size: 12px; font-weight: 700; color: var(--text-secondary); flex-shrink: 0; }
+.dg-bar { width: 100%; height: 8px; background: rgba(148,163,184,.2); border-radius: 20px; overflow: hidden; }
+.dg-fill { height: 100%; border-radius: 20px; transition: width 0.9s ease; }
+.moving-fill  { background: linear-gradient(90deg, #03AED2, #38bdf8); }
+.running-fill { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.idle-fill    { background: linear-gradient(90deg, #ef4444, #f87171); }
+
+/* ============================================================
+   FILTER CARD
+   ============================================================ */
+.filter-card { margin-bottom: 24px; padding: 22px; }
+.filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+    align-items: end;
+}
+.filter-grid label {
+    display: block; margin-bottom: 6px;
+    font-size: 11.5px; font-weight: 700;
+    color: var(--text-secondary);
+    text-transform: uppercase; letter-spacing: 0.5px;
+}
+.filter-grid select {
+    width: 100%; height: 42px;
+    border: 1.5px solid var(--border); border-radius: 10px;
+    padding: 0 12px;
+    background: var(--card-bg); color: var(--text-primary);
+    font-size: 13.5px; font-family: 'Inter', sans-serif;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    outline: none;
+}
+.filter-grid select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(14,165,233,.15);
+}
+.filter-grid .btn { width: 100%; height: 42px; display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 600; }
+
+/* ============================================================
+   SEARCHABLE DROPDOWN
+   ============================================================ */
+.searchable-dropdown { position: relative; }
+.dropdown-toggle {
+    width: 100%; height: 42px;
+    border: 1.5px solid var(--border); border-radius: 10px;
+    padding: 0 14px;
+    background: var(--card-bg); color: var(--text-primary);
+    text-align: left; font-size: 13.5px;
+    font-family: 'Inter', sans-serif;
+    cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center;
+    transition: border-color 0.2s, box-shadow 0.2s;
+}
+.dropdown-toggle:focus {
+    outline: none; border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(14,165,233,.15);
+}
+.dropdown-menu {
+    position: absolute; top: 100%; left: 0; right: 0;
+    background: var(--card-bg);
+    border: 1.5px solid var(--border); border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.12);
+    margin-top: 6px; z-index: 1000;
+    display: none; overflow: hidden;
+}
+.dropdown-menu.show { display: block; }
+.dropdown-search {
+    width: 100%; height: 38px;
+    border: none; border-bottom: 1px solid var(--border);
+    padding: 0 12px; font-size: 13px;
+    color: var(--text-primary);
+    background: rgba(148,163,184,.06);
+    outline: none;
+}
+.dropdown-list { max-height: 210px; overflow-y: auto; padding: 6px 0; }
+.dropdown-list::-webkit-scrollbar { width: 4px; }
+.dropdown-list::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 20px; }
+.dropdown-option {
+    padding: 9px 14px; font-size: 13.5px;
+    color: var(--text-primary); cursor: pointer;
+    transition: background 0.15s;
+}
+.dropdown-option:hover { background: rgba(14,165,233,.07); }
+.dropdown-option.selected { background: rgba(14,165,233,.1); color: var(--accent); font-weight: 600; }
+.no-results { padding: 12px; font-size: 12px; color: var(--text-muted); text-align: center; }
+
+/* ============================================================
+   DEVICE FILTER ROW
+   ============================================================ */
+.device-filter-row {
+    display: flex; align-items: center;
+    justify-content: space-between;
+    gap: 16px; margin-bottom: 20px; flex-wrap: nowrap;
+}
+.filter-buttons { display: flex; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.filter-buttons::-webkit-scrollbar { display: none; }
+
+/* ============================================================
+   MAP SEARCH INPUT
+   ============================================================ */
+.map-search-input {
+    background: var(--card-bg);
+    border: 1.5px solid var(--border);
+    border-radius: 10px; padding: 8px 14px;
+    font-size: 13px; font-family: 'Inter', sans-serif;
+    color: var(--text-primary); outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+    min-width: 200px;
+}
+.map-search-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(14,165,233,.15);
+}
+
+/* ============================================================
+   TEXT UTILITIES
+   ============================================================ */
+.text-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 100%; }
+
+/* ============================================================
+   BOTTOM DETAILS SECTION (collapsible)
+   ============================================================ */
+.details-toggle-btn {
+    display: flex; align-items: center; gap: 8px;
+    background: var(--card-bg); border: 1.5px solid var(--border);
+    border-radius: 12px; padding: 10px 20px;
+    color: var(--text-secondary); cursor: pointer;
+    font-size: 13px; font-weight: 600;
+    font-family: 'Inter', sans-serif;
+    margin-bottom: 16px;
+    transition: all 0.2s ease;
+}
+.details-toggle-btn:hover {
+    border-color: var(--accent); color: var(--accent);
+    background: rgba(14,165,233,0.04);
+}
+.details-toggle-btn i.toggle-chevron { transition: transform 0.3s ease; }
+.details-toggle-btn.open i.toggle-chevron { transform: rotate(180deg); }
+
+.collapsible-details {
+    max-height: 0; overflow: hidden;
+    transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.collapsible-details.open { max-height: 9999px; }
+
+/* ============================================================
+   BLINK MARKER
+   ============================================================ */
+.blink-marker { animation: markerBlink 1.2s infinite; }
+@keyframes markerBlink {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%       { opacity: 0.5; transform: scale(1.15); }
+}
+
+/* ============================================================
+   LARGE SCREEN ENHANCEMENTS
+   ============================================================ */
+@media (min-width: 1600px) {
+    .alarm-chart-wrap { width: 130px; height: 130px; }
+    .alarm-chart-wrap canvas { max-width: 130px !important; max-height: 130px !important; }
+    .alarm-center-num { font-size: 24px; }
+    .charts-row { gap: 24px; }
+    .filter-grid { grid-template-columns: repeat(4, minmax(180px, 1fr)) 130px 130px; }
+}
+
+@media (min-width: 1200px) and (max-width: 1599px) {
+    .alarm-chart-wrap { width: 110px; height: 110px; }
+    .alarm-chart-wrap canvas { max-width: 110px !important; max-height: 110px !important; }
+    .filter-grid { grid-template-columns: repeat(4, minmax(180px, 1fr)) 130px 130px; }
+}
+
+/* ============================================================
+   TABLET 769–1024
+   ============================================================ */
+@media (min-width: 769px) and (max-width: 1024px) {
+    .map-activity-wrapper { grid-template-columns: 1fr; }
+    .dg-performance-section { grid-template-columns: repeat(2, 1fr); }
+    .col-signal { display: none !important; }
+    .filter-grid { grid-template-columns: repeat(3, 1fr); }
+}
+
+/* ============================================================
+   SMALL TABLET 641–768
+   ============================================================ */
+@media (min-width: 641px) and (max-width: 768px) {
+    .map-activity-wrapper { grid-template-columns: 1fr; }
+    .dg-performance-section { grid-template-columns: 1fr; }
+    .col-signal { display: none !important; }
+    .filter-grid { grid-template-columns: repeat(2, 1fr); }
+    #map { height: 320px !important; }
+}
+
+/* ============================================================
+   MOBILE ≤640
+   ============================================================ */
+@media (max-width: 640px) {
+    .charts-row {
+        grid-template-columns: repeat(3, 1fr) !important;
+        gap: 8px !important;
+    }
+    .map-activity-wrapper { grid-template-columns: 1fr; }
+    .dg-performance-section { grid-template-columns: 1fr; }
+    #map { height: 280px !important; }
+    .alarm-chart-wrap { width: 70px; height: 70px; margin: 0 auto; }
+    .alarm-chart-wrap canvas { max-width: 70px !important; max-height: 70px !important; }
+    .alarm-center-num { font-size: 14px; }
+    .alarm-center-label { font-size: 6px; }
+    .chart-flex { flex-direction: column; gap: 6px; align-items: center; }
+    .chart-info { display: none; }
+    .filter-grid { grid-template-columns: 1fr; }
+    .device-filter-row { gap: 10px; }
+    .search-wrapper { min-width: 140px; }
+    .col-speed, .col-signal { display: none !important; }
+    .map-search-input { width: 100% !important; }
+}
+
+/* ============================================================
+   MOBILE ≤480
+   ============================================================ */
+@media (max-width: 480px) {
+    .card { padding: 14px; border-radius: 16px; }
+    .device-row { padding: 12px 14px; gap: 10px; }
+    .col-index { width: 36px; min-width: 36px; }
+    .index-badge { width: 32px; height: 32px; border-radius: 8px; font-size: 11px; }
+    .col-device { flex: 1 1 100%; }
+    .col-dg, .col-motion { flex: 0 0 auto !important; width: auto !important; }
+    .col-speed, .col-signal { display: none !important; }
+    .col-battery { flex: 0 0 auto !important; width: auto !important; }
+    .col-address { flex: 1 1 100%; -webkit-line-clamp: 1; }
+    .col-time, .col-alarm { flex: 1 1 100%; }
+    .dg-performance-section .card { height: 320px; }
+}
+
+/* ============================================================
+   TOUCH DEVICE – NO HOVER
+   ============================================================ */
+@media (hover: none) and (pointer: coarse) {
+    .device-row:hover, .summary-card-dash:hover,
+    .dg-performance-section .card:hover { transform: none; box-shadow: none; }
+    .btn:hover { transform: none; }
+}
+
+/* ============================================================
+   LEAFLET POPUP MOBILE
+   ============================================================ */
+@media (max-width: 640px) {
+    .leaflet-popup-content-wrapper { max-width: 260px !important; font-size: 12px !important; }
+    .leaflet-popup-content { margin: 10px 12px !important; }
+}
+</style>
+{% endblock %}
+
+
+{% block content %}
+
+<!-- ============================================================
+     FILTER CARD
+     ============================================================ -->
+<div class="card filter-card">
+    <div class="filter-grid">
+
+        {% if user_type == "Superadmin" %}
+        <div>
+            <label>Client</label>
+            <div class="searchable-dropdown" id="clientDropdown">
+                <button type="button" class="dropdown-toggle" data-value="">
+                    All Clients <i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--text-muted);"></i>
+                </button>
+                <div class="dropdown-menu">
+                    <input type="text" class="dropdown-search" placeholder="Search client...">
+                    <div class="dropdown-list"></div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <div>
+            <label>State</label>
+            <div class="searchable-dropdown" id="stateDropdown">
+                <button type="button" class="dropdown-toggle" data-value="">
+                    All States <i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--text-muted);"></i>
+                </button>
+                <div class="dropdown-menu">
+                    <input type="text" class="dropdown-search" placeholder="Search state...">
+                    <div class="dropdown-list"></div>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <label>District</label>
+            <div class="searchable-dropdown" id="districtDropdown">
+                <button type="button" class="dropdown-toggle" data-value="">
+                    All Districts <i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--text-muted);"></i>
+                </button>
+                <div class="dropdown-menu">
+                    <input type="text" class="dropdown-search" placeholder="Search district...">
+                    <div class="dropdown-list"></div>
+                </div>
+            </div>
+        </div>
+
+        <div>
+            <label>Cluster</label>
+            <div class="searchable-dropdown" id="clusterDropdown">
+                <button type="button" class="dropdown-toggle" data-value="">
+                    All Clusters <i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--text-muted);"></i>
+                </button>
+                <div class="dropdown-menu">
+                    <input type="text" class="dropdown-search" placeholder="Search cluster...">
+                    <div class="dropdown-list"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-end">
+            <button id="applyFilters" class="btn w-full active">
+                <i class="fa-solid fa-filter"></i> Apply
+            </button>
+        </div>
+
+        <div class="flex items-end">
+            <button id="resetFilters" class="btn w-full">
+                <i class="fa-solid fa-rotate-left"></i> Reset
+            </button>
+        </div>
+
+    </div>
+
+    <div id="activeFiltersBar" class="mt-4 flex flex-wrap gap-2" style="margin-top:16px;"></div>
+</div>
+
+
+<!-- ============================================================
+     CHARTS ROW (3 donut charts)
+     ============================================================ -->
+<div class="charts-row">
+
+    <!-- Device Status -->
+    <div class="card">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="font-semibold text-sm" style="color:var(--text-primary);">
+                <i class="fa-solid fa-chart-pie" style="color:var(--success);margin-right:6px;"></i>Device Status
+            </h3>
+        </div>
+        <div class="chart-flex">
+            <div class="alarm-chart-wrap">
+                <canvas id="statusChart"></canvas>
+                <div class="alarm-center">
+                    <div class="alarm-center-num" id="statusTotal">0</div>
+                    <div class="alarm-center-label">TOTAL</div>
+                </div>
+            </div>
+            <div class="chart-info">
+                <div class="chart-item" onclick="window.location.href='{% url 'open_detail' %}?type=online'" style="cursor:pointer;">
+                    <div class="dot green"></div> Online :
+                    <span id="txtOnline" style="font-weight:700;color:var(--text-primary);">0</span>
+                </div>
+                <div class="chart-item" onclick="window.location.href='{% url 'open_detail' %}?type=Offline'" style="cursor:pointer;">
+                    <div class="dot red"></div> Offline :
+                    <span id="txtOffline" style="font-weight:700;color:var(--text-primary);">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- DG Status -->
+    <div class="card">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="font-semibold text-sm" style="color:var(--text-primary);">
+                <i class="fa-solid fa-bolt" style="color:var(--warning);margin-right:6px;"></i>DG Status
+            </h3>
+        </div>
+        <div class="chart-flex">
+            <div class="alarm-chart-wrap">
+                <canvas id="dgChart"></canvas>
+                <div class="alarm-center">
+                    <div class="alarm-center-num" id="txtDGTotal">0</div>
+                    <div class="alarm-center-label">TOTAL</div>
+                </div>
+            </div>
+            <div class="chart-info">
+                <div class="chart-item" onclick="window.location.href='{% url 'open_detail' %}?device_status=online&ignition=on'" style="cursor:pointer;">
+                    <div class="dot green"></div> DG ON :
+                    <span id="txtDGOn" style="font-weight:700;color:var(--text-primary);">0</span>
+                </div>
+                <div class="chart-item" onclick="window.location.href='{% url 'open_detail' %}?device_status=online&ignition=off'" style="cursor:pointer;">
+                    <div class="dot red"></div> DG OFF :
+                    <span id="txtDGOff" style="font-weight:700;color:var(--text-primary);">0</span>
+                </div>
+            </div>
+            <br>
+            <div class="chart-item" onclick="window.location.href='{% url 'open_detail' %}?device_status=online&motion=moving'" style="cursor:pointer;">
+                <div class="dot orange"></div> Current DG Moving :
+                <span id="txtMoving" style="font-weight:700;color:var(--text-primary);">0</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Today's Alarms -->
+    <div class="card">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="font-semibold text-sm" style="color:var(--text-primary);">
+                <i class="fa-solid fa-triangle-exclamation" style="color:var(--danger);margin-right:6px;"></i>Today's Total Alarms
+            </h3>
+            <a href="{% url 'alaram_view' %}" style="font-size:12px;color:var(--accent);font-weight:600;text-decoration:none;">
+                View All <i class="fa-solid fa-arrow-right" style="font-size:10px;"></i>
+            </a>
+        </div>
+        <div class="chart-flex">
+            <div class="alarm-chart-wrap">
+                <canvas id="alarmChart"></canvas>
+                <div class="alarm-center">
+                    <div class="alarm-center-num" id="txtTotalAlarms">0</div>
+                    <div class="alarm-center-label">TOTAL</div>
+                </div>
+            </div>
+            <div class="chart-info">
+                <div class="chart-item active" data-type="powerCut" onclick="filterAlarmChart('powerCut', this)">
+                    <div class="dot red"></div> Power Cut :
+                    <span id="txtPowerCut" style="font-weight:700;color:var(--text-primary);">0</span>
+                </div>
+                <div class="chart-item" data-type="lowBattery" onclick="filterAlarmChart('lowBattery', this)">
+                    <div class="dot orange"></div> Low Battery :
+                    <span id="txtLowBattery" style="font-weight:700;color:var(--text-primary);">0</span>
+                </div>
+                <div class="chart-item" data-type="vibration" onclick="filterAlarmChart('vibration', this)">
+                    <div class="dot green"></div> Vibration :
+                    <span id="txtVibration" style="font-weight:700;color:var(--text-primary);">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</div>
+
+
+<!-- ============================================================
+     LIVE MAP + RECENT ACTIVITY
+     ============================================================ -->
+<div class="map-activity-wrapper">
+
+    <!-- MAP -->
+    <div class="card map-card">
+        <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h3 class="font-semibold text-sm" style="display:flex;align-items:center;gap:8px;">
+                <i class="fa-solid fa-map-location-dot" style="color:var(--danger);"></i>
+                Live Device Locations
+            </h3>
+            <input type="text" id="mapSearchInput" placeholder="&#xf002; Search device on map..." class="map-search-input">
+        </div>
+        <div style="position:relative;">
+            <div id="map"></div>
+            <div class="map-legend">
+                <div class="map-legend-title">Device Status</div>
+                <div class="legend-row"><div class="legend-dot legend-red"></div><span>Offline</span></div>
+                <div class="legend-row"><div class="legend-dot legend-blue"></div><span>Moving</span></div>
+                <div class="legend-row"><div class="legend-dot legend-yellow"></div><span>DG ON</span></div>
+                <div class="legend-row"><div class="legend-dot legend-green"></div><span>Online</span></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- RECENT ACTIVITY -->
+    <div class="card activity-card">
+        <div class="activity-header">
+            <h3>
+                <i class="fa-solid fa-clock-rotate-left" style="color:var(--accent);"></i>
+                Recent Activity
+            </h3>
+        </div>
+        <div id="recentActivityList"></div>
+    </div>
+
+</div>
+
+
+<!-- ============================================================
+     DG PERFORMANCE (top moving / running / idle)
+     ============================================================ -->
+<div class="dg-performance-section">
+    <div class="card">
+        <div class="section-title">
+            <i class="fa-solid fa-truck-fast"></i> Top Moving DGs
+        </div>
+        <div id="topMovingList"></div>
+    </div>
+    <div class="card">
+        <div class="section-title">
+            <i class="fa-solid fa-bolt"></i> Top Running DGs
+        </div>
+        <div id="topRunningList"></div>
+    </div>
+    <div class="card">
+        <div class="section-title">
+            <i class="fa-solid fa-bed"></i> Top Idle DGs
+        </div>
+        <div id="topIdleList"></div>
+    </div>
+</div>
+
+
+<!-- ============================================================
+     DEVICE FILTER ROW
+     ============================================================ -->
+<div class="device-filter-row">
+    <div class="filter-buttons">
+        <button class="btn active" onclick="setFilter('all',this)">
+            <i class="fa-solid fa-layer-group" style="font-size:11px;"></i> All
+        </button>
+        <button class="btn" onclick="setFilter('online',this)">
+            <i class="fa-solid fa-circle" style="font-size:8px;color:#10b981;"></i> Online
+        </button>
+        <button class="btn" onclick="setFilter('moving',this)">
+            <i class="fa-solid fa-route" style="font-size:11px;color:#f59e0b;"></i> Moving
+        </button>
+        <button class="btn" onclick="setFilter('inactive',this)">
+            <i class="fa-solid fa-circle" style="font-size:8px;color:#ef4444;"></i> Offline
+        </button>
+    </div>
+    <div class="search-wrapper">
+        <input type="text" placeholder="Search device..." class="search" onkeyup="searchDevices(this.value)">
+    </div>
+</div>
+
+
+<!-- ============================================================
+     DEVICE LIST
+     ============================================================ -->
+<div id="deviceList"></div>
+
+<script src="https://cdn.canvasjs.com/canvasjs.min.js"></script>
+{% endblock %}
+
+
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+// ============================================================
+// STATE VARIABLES (unchanged)
+// ============================================================
+let selectedClient = '';
+let selectedState = '';
+let selectedDistrict = '';
+let selectedCluster = '';
+
+let devices = [];
+let currentFilter = 'all';
+let searchQuery = '';
+let statusChart = null, dgChart = null, alarmChart = null;
+let mapInitialized = false;
+let map = null;
+let markerGroup = null;
+let currentAlarmFilter = 'all';
+
+// ============================================================
+// HELPERS
+// ============================================================
+function timeAgo(dateString) {
+    if (!dateString) return 'N/A';
+    const now = new Date(), oldDate = new Date(dateString);
+    const diff = Math.floor((now - oldDate) / 1000);
+    const minutes = Math.floor(diff / 60), hours = Math.floor(diff / 3600), days = Math.floor(diff / 86400);
+    if (minutes < 60) return minutes + ' min ago';
+    else if (hours < 24) return hours + ' hr ago';
+    else return days + ' day ago';
+}
+
+function getTodayString() {
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`;
+}
+
+// ============================================================
+// ALARM FETCH
+// ============================================================
+async function fetchTodayAlarms(alarmTypeFilter = 'all') {
+    let power_cut = 0, low_battery = 0, vibration = 0;
+    let url = window.location.origin + "/api/alaram/?start_date=" + getTodayString() + "&end_date=" + getTodayString();
+    if (alarmTypeFilter !== 'all') url += "&type=" + alarmTypeFilter;
+
+    try {
+        const res = await fetch(url);
+        const result = await res.json();
+        const data = result.data || result;
+        if (Array.isArray(data)) {
+            data.forEach(item => {
+                const type = (item.type || '').toLowerCase();
+                if (type.includes('powercut')) power_cut++;
+                if (type.includes('lowbattery')) low_battery++;
+                if (type.includes('vibration')) vibration++;
+            });
+        }
+    } catch(e) { console.log("Alarm API Error", e); }
+
+    document.getElementById("txtPowerCut").innerHTML = power_cut;
+    document.getElementById("txtLowBattery").innerHTML = low_battery;
+    document.getElementById("txtVibration").innerHTML = vibration;
+    document.getElementById("txtTotalAlarms").innerHTML = power_cut + low_battery + vibration;
+
+    document.querySelectorAll('.chart-item').forEach(el => {
+        el.classList.remove('active');
+        if (el.getAttribute('data-type') === alarmTypeFilter) el.classList.add('active');
+    });
+
+    return { power_cut, low_battery, vibration };
+}
+
+// ============================================================
+// SEARCHABLE DROPDOWN (unchanged logic)
+// ============================================================
+function initDropdown(dropdownId, placeholder) {
+    const container = document.getElementById(dropdownId);
+    const toggleBtn = container.querySelector('.dropdown-toggle');
+    const menu = container.querySelector('.dropdown-menu');
+    const searchInput = container.querySelector('.dropdown-search');
+    const listContainer = container.querySelector('.dropdown-list');
+
+    toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        document.querySelectorAll('.dropdown-menu.show').forEach(m => { if (m !== menu) m.classList.remove('show'); });
+        menu.classList.toggle('show');
+        if (menu.classList.contains('show')) { searchInput.value = ''; filterOptions(listContainer, ''); setTimeout(() => searchInput.focus(), 50); }
+    });
+    searchInput.addEventListener('input', (e) => filterOptions(listContainer, e.target.value));
+    menu.addEventListener('click', (e) => e.stopPropagation());
+}
+
+function filterOptions(listContainer, query) {
+    const options = listContainer.querySelectorAll('.dropdown-option');
+    let hasVisible = false;
+    options.forEach(option => {
+        const show = option.textContent.toLowerCase().includes(query.toLowerCase());
+        option.style.display = show ? 'block' : 'none';
+        if (show) hasVisible = true;
+    });
+    let noResultEl = listContainer.querySelector('.no-results');
+    if (!hasVisible) {
+        if (!noResultEl) { noResultEl = document.createElement('div'); noResultEl.className = 'no-results'; noResultEl.textContent = 'No results found'; listContainer.appendChild(noResultEl); }
+    } else { if (noResultEl) noResultEl.remove(); }
+}
+
+function populateDropdown(dropdownId, items, placeholder, onSelect) {
+    const container = document.getElementById(dropdownId);
+    if (!container) return;
+    const toggleBtn = container.querySelector('.dropdown-toggle');
+    const listContainer = container.querySelector('.dropdown-list');
+    let html = `<div class="dropdown-option" data-value="">${placeholder}</div>`;
+    items.forEach(item => { html += `<div class="dropdown-option" data-value="${item.id}">${item.name}</div>`; });
+    listContainer.innerHTML = html;
+    listContainer.querySelectorAll('.dropdown-option').forEach(option => {
+        option.addEventListener('click', () => {
+            const value = option.getAttribute('data-value');
+            toggleBtn.innerHTML = `${option.textContent} <i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--text-muted);"></i>`;
+            toggleBtn.setAttribute('data-value', value);
+            listContainer.querySelectorAll('.dropdown-option').forEach(o => o.classList.remove('selected'));
+            option.classList.add('selected');
+            container.querySelector('.dropdown-menu').classList.remove('show');
+            if (onSelect) onSelect(value);
+        });
+    });
+}
+
+function getDropdownValue(dropdownId) {
+    const container = document.getElementById(dropdownId);
+    if (!container) return '';
+    const toggle = container.querySelector('.dropdown-toggle');
+    if (!toggle) return '';
+    return toggle.getAttribute('data-value') || '';
+}
+
+function setDropdownValue(dropdownId, value, text) {
+    const container = document.getElementById(dropdownId);
+    if (!container) return;
+    const toggleBtn = container.querySelector('.dropdown-toggle');
+    const listContainer = container.querySelector('.dropdown-list');
+    if (!toggleBtn || !listContainer) return;
+    toggleBtn.innerHTML = `${text} <i class="fa-solid fa-chevron-down" style="font-size:10px;color:var(--text-muted);"></i>`;
+    toggleBtn.setAttribute('data-value', value);
+    listContainer.querySelectorAll('.dropdown-option').forEach(o => {
+        o.classList.remove('selected');
+        if (o.getAttribute('data-value') == value) o.classList.add('selected');
+    });
+}
+
+// Init all dropdowns
+['clientDropdown','stateDropdown','districtDropdown','clusterDropdown'].forEach(id => {
+    if (document.getElementById(id)) {
+        let title = 'All';
+        if (id === 'clientDropdown') title = 'All Clients';
+        if (id === 'stateDropdown') title = 'All States';
+        if (id === 'districtDropdown') title = 'All Districts';
+        if (id === 'clusterDropdown') title = 'All Clusters';
+        initDropdown(id, title);
+    }
+});
+
+document.addEventListener('click', () => {
+    document.querySelectorAll('.dropdown-menu.show').forEach(m => m.classList.remove('show'));
+});
+
+// ============================================================
+// POPULATE HELPERS (unchanged)
+// ============================================================
+function populateClients(items) {
+    populateDropdown('clientDropdown', items, 'All Clients', (value) => {
+        selectedClient = value; selectedState = ''; selectedDistrict = ''; selectedCluster = '';
+        loadFilterDropdowns();
+    });
+}
+function populateStates(items) {
+    populateDropdown('stateDropdown', items, 'All States', (value) => {
+        selectedState = value; selectedDistrict = ''; selectedCluster = '';
+        loadFilterDropdowns();
+    });
+}
+function populateDistricts(items) {
+    populateDropdown('districtDropdown', items, 'All Districts', (value) => {
+        selectedDistrict = value; selectedCluster = '';
+        loadFilterDropdowns();
+    });
+}
+function populateClusters(items) {
+    populateDropdown('clusterDropdown', items, 'All Clusters', (value) => { selectedCluster = value; });
+}
+
+// ============================================================
+// FILTER DROPDOWNS LOAD (unchanged)
+// ============================================================
+async function loadFilterDropdowns() {
+    const url = `/api/filter-dropdowns/?client_id=${selectedClient}&state_id=${selectedState}&dist_id=${selectedDistrict}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (document.getElementById('clientDropdown')) populateClients(data.clients || []);
+    populateStates(data.states || []);
+    populateDistricts(data.districts || []);
+    populateClusters(data.clusters || []);
+    if (document.getElementById('clientDropdown')) setDropdownValue('clientDropdown', selectedClient, document.querySelector(`#clientDropdown .dropdown-option[data-value="${selectedClient}"]`)?.textContent || 'All Clients');
+    setDropdownValue('stateDropdown', selectedState, document.querySelector(`#stateDropdown .dropdown-option[data-value="${selectedState}"]`)?.textContent || 'All States');
+    setDropdownValue('districtDropdown', selectedDistrict, document.querySelector(`#districtDropdown .dropdown-option[data-value="${selectedDistrict}"]`)?.textContent || 'All Districts');
+    setDropdownValue('clusterDropdown', selectedCluster, document.querySelector(`#clusterDropdown .dropdown-option[data-value="${selectedCluster}"]`)?.textContent || 'All Clusters');
+}
+
+// ============================================================
+// SAVE / APPLY / RESET (unchanged)
+// ============================================================
+async function saveGlobalFilters() {
+    const client_id  = getDropdownValue('clientDropdown');
+    const state_id   = getDropdownValue('stateDropdown');
+    const dist_id    = getDropdownValue('districtDropdown');
+    const cluster_id = getDropdownValue('clusterDropdown');
+    const response = await fetch(`/api/save-global-filters/?client_id=${client_id}&state_id=${state_id}&dist_id=${dist_id}&cluster_id=${cluster_id}`);
+    const result = await response.json();
+    console.log("Save Response =>", result);
+}
+
+document.getElementById("applyFilters").addEventListener("click", async function() {
+    selectedClient   = document.getElementById('clientDropdown') ? getDropdownValue('clientDropdown') : '';
+    selectedState    = getDropdownValue('stateDropdown');
+    selectedDistrict = getDropdownValue('districtDropdown');
+    selectedCluster  = getDropdownValue('clusterDropdown');
+    await saveGlobalFilters();
+    renderActiveFilters();
+    await loadDevices();
+});
+
+document.getElementById("resetFilters").addEventListener("click", async function() {
+    selectedClient = ''; selectedState = ''; selectedDistrict = ''; selectedCluster = '';
+    setDropdownValue('clientDropdown', '', 'All Clients');
+    setDropdownValue('stateDropdown', '', 'All States');
+    setDropdownValue('districtDropdown', '', 'All Districts');
+    setDropdownValue('clusterDropdown', '', 'All Clusters');
+    const response = await fetch('/api/save-global-filters/?client_id=&state_id=&dist_id=&cluster_id=');
+    await response.json();
+    await loadFilterDropdowns();
+    renderActiveFilters();
+    loadDevices();
+});
+
+// ============================================================
+// ACTIVE FILTERS BAR (unchanged)
+// ============================================================
+function renderActiveFilters() {
+    let html = '';
+    const clientText  = document.querySelector(`#clientDropdown .dropdown-option[data-value="${selectedClient}"]`)?.textContent || 'All Clients';
+    const stateText   = document.querySelector(`#stateDropdown .dropdown-option[data-value="${selectedState}"]`)?.textContent || 'All States';
+    const distText    = document.querySelector(`#districtDropdown .dropdown-option[data-value="${selectedDistrict}"]`)?.textContent || 'All Districts';
+    const clusterText = document.querySelector(`#clusterDropdown .dropdown-option[data-value="${selectedCluster}"]`)?.textContent || 'All Clusters';
+    if (selectedClient)   html += `<span class="badge online">Client : ${clientText}</span>`;
+    if (selectedState)    html += `<span class="badge moving">State : ${stateText}</span>`;
+    if (selectedDistrict) html += `<span class="badge offline">District : ${distText}</span>`;
+    if (selectedCluster)  html += `<span class="badge unknown">Cluster : ${clusterText}</span>`;
+    if (!html) html = `<span class="badge unknown" style="font-style:italic;">No filters applied</span>`;
+    document.getElementById("activeFiltersBar").innerHTML = html;
+}
+
+// ============================================================
+// LOAD SAVED FILTERS (unchanged)
+// ============================================================
+async function loadSavedFilters() {
+    try {
+        const res = await fetch('/api/get_global_filters/');
+        const data = await res.json();
+        selectedClient   = data.client_id || '';
+        selectedState    = data.state_id  || '';
+        selectedDistrict = data.dist_id   || '';
+        selectedCluster  = data.cluster_id|| '';
+        await loadFilterDropdowns();
+        setDropdownValue('clientDropdown', selectedClient, document.querySelector(`#clientDropdown .dropdown-option[data-value="${selectedClient}"]`)?.textContent || 'All Clients');
+        if (selectedClient) {
+            const r = await fetch(`/api/filter-dropdowns/?client_id=${selectedClient}`);
+            const d = await r.json();
+            populateStates(d.states);
+            setDropdownValue('stateDropdown', selectedState, document.querySelector(`#stateDropdown .dropdown-option[data-value="${selectedState}"]`)?.textContent || 'All States');
+        }
+        if (selectedState) {
+            const r = await fetch(`/api/filter-dropdowns/?client_id=${selectedClient}&state_id=${selectedState}`);
+            const d = await r.json();
+            populateDistricts(d.districts);
+            setDropdownValue('districtDropdown', selectedDistrict, document.querySelector(`#districtDropdown .dropdown-option[data-value="${selectedDistrict}"]`)?.textContent || 'All Districts');
+        }
+        if (selectedDistrict) {
+            const r = await fetch(`/api/filter-dropdowns/?client_id=${selectedClient}&state_id=${selectedState}&dist_id=${selectedDistrict}`);
+            const d = await r.json();
+            populateClusters(d.clusters);
+            setDropdownValue('clusterDropdown', selectedCluster, document.querySelector(`#clusterDropdown .dropdown-option[data-value="${selectedCluster}"]`)?.textContent || 'All Clusters');
+        }
+        renderActiveFilters();
+    } catch(err) { console.error(err); }
+}
+
+// ============================================================
+// DG DASHBOARD (unchanged logic)
+// ============================================================
+async function loadDGDashboard() {
+    try {
+        const response = await fetch('/api/dg_dashboard/');
+        const data = await response.json();
+        renderMovingDG(data.top_moving || []);
+        renderRunningDG(data.top_ignition_on || []);
+        renderIdleDG(data.top_idle || []);
+    } catch(err) { console.error(err); }
+}
+
+function renderMovingDG(rows) {
+    if (!rows.length) { document.getElementById("topMovingList").innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-muted);">No moving DGs</div>'; return; }
+    const max = Math.max(...rows.map(x => parseFloat(x.total_distance_km)));
+    let html = '';
+    rows.slice(0,5).forEach(row => {
+        const percent = (row.total_distance_km / max) * 100;
+        html += `<div class="dg-item"><div class="dg-head"><span class="dg-name">${row.device_name}</span><span class="dg-value">${row.total_distance_km} KM</span></div><div class="dg-bar"><div class="dg-fill moving-fill" style="width:${percent}%"></div></div></div>`;
+    });
+    document.getElementById("topMovingList").innerHTML = html;
+}
+
+function renderRunningDG(rows) {
+    if (!rows.length) { document.getElementById("topRunningList").innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-muted);">No running DGs</div>'; return; }
+    const max = Math.max(...rows.map(x => parseInt(x.ignition_on_minutes)));
+    let html = '';
+    rows.slice(0,5).forEach(row => {
+        const hrs = (row.ignition_on_minutes / 60).toFixed(1);
+        const percent = (row.ignition_on_minutes / max) * 100;
+        html += `<div class="dg-item"><div class="dg-head"><span class="dg-name">${row.device_name}</span><span class="dg-value">${hrs} Hrs</span></div><div class="dg-bar"><div class="dg-fill running-fill" style="width:${percent}%"></div></div></div>`;
+    });
+    document.getElementById("topRunningList").innerHTML = html;
+}
+
+function renderIdleDG(rows) {
+    if (!rows.length) { document.getElementById("topIdleList").innerHTML = '<div style="padding:24px;text-align:center;color:var(--text-muted);">No idle DGs</div>'; return; }
+    const max = Math.max(...rows.map(x => parseFloat(x.idle_hours)), 1);
+    let html = '';
+    rows.slice(0,5).forEach(row => {
+        const hrs = parseFloat(row.idle_hours);
+        const percent = (hrs / max) * 100;
+        html += `<div class="dg-item"><div class="dg-head"><span class="dg-name">${row.device_name}</span><span class="dg-value">${hrs.toFixed(2)} Hrs</span></div><div class="dg-bar"><div class="dg-fill idle-fill" style="width:${percent}%"></div></div></div>`;
+    });
+    document.getElementById("topIdleList").innerHTML = html;
+}
+
+// ============================================================
+// MAP (unchanged logic + enhanced marker highlight on search)
+// ============================================================
+function getMarkerSize() {
+    if (!map) return 18;
+    const zoom = map.getZoom();
+    if (zoom <= 5) return 34; if (zoom <= 7) return 30;
+    if (zoom <= 9) return 26; if (zoom <= 11) return 22;
+    if (zoom <= 13) return 18; return 14;
+}
+
+function initOrUpdateMap(deviceArray, searchQueryStr = '') {
+    if (!mapInitialized) {
+        map = L.map('map').setView([22.5196, 75.8577], 5);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+        markerGroup = L.layerGroup().addTo(map);
+        mapInitialized = true;
+    }
+
+    markerGroup.clearLayers();
+    const validCoords = [];
+    const searchLower = searchQueryStr.toLowerCase().trim();
+    const hasSearch = searchLower.length > 0;
+
+    deviceArray.forEach(d => {
+        const lat = parseFloat(d.lat), lon = parseFloat(d.lon);
+        if (isNaN(lat) || isNaN(lon) || lat === 0 || lon === 0) return;
+
+        validCoords.push([lat, lon]);
+
+        const isMatch = !hasSearch || d.name.toLowerCase().includes(searchLower);
+
+        let markerColor = '#f43f5e';
+        if (d.status === 'online') {
+            if (d.motion == 1)        markerColor = '#03AED2';
+            else if (d.ignition == 1) markerColor = '#F8DE22';
+            else                       markerColor = '#10b981';
+        }
+
+        // Enhanced: match = bigger + glow, others = slightly dimmed
+        const baseSize = getMarkerSize();
+        const markerSize = hasSearch ? (isMatch ? baseSize * 1.5 : baseSize * 0.8) : baseSize;
+        const opacity    = hasSearch ? (isMatch ? 1 : 0.55) : 1;
+        const glowShadow = isMatch && hasSearch ? `0 0 0 4px ${markerColor}40, 0 0 14px ${markerColor}60` : '0 2px 8px rgba(0,0,0,.35)';
+        const zIndex     = isMatch && hasSearch ? 900 : 400;
+
+        const blinkClass = d.status === 'online' && isMatch ? 'blink-marker' : '';
+
+        const icon = L.divIcon({
+            className: 'custom-marker',
+            html: `<div class="${blinkClass}" style="width:${markerSize}px;height:${markerSize}px;display:flex;align-items:center;justify-content:center;background:${markerColor};border-radius:50%;border:2px solid #fff;box-shadow:${glowShadow};opacity:${opacity};transition:all 0.3s ease;z-index:${zIndex};"><i class="fas fa-truck" style="color:white;font-size:${Math.max(7, markerSize * 0.45)}px;"></i></div>`,
+            iconSize: [markerSize, markerSize],
+            iconAnchor: [markerSize/2, markerSize/2],
+            popupAnchor: [0, -markerSize/2]
+        });
+
+        let alarmDisplay = 'No Alarm';
+        if (d.alarm) {
+            const parts = d.alarm.split(',');
+            const unique = parts.filter((v,i,a) => a.indexOf(v) === i);
+            alarmDisplay = unique.map(a => a.charAt(0).toUpperCase() + a.slice(1)).join(', ');
+        }
+
+        const ignitionTime = d.ignition == 1 ? (d.ignition_on_time || '-') : (d.ignition_off_time || '-');
+
+        const popupContent = `
+        <div style="font-family:Inter,sans-serif;font-size:13px;line-height:1.7;min-width:280px;">
+            <b style="font-size:15px;color:#0f172a;">${d.name}</b><br>
+            <div><b>Status :</b> <span style="color:${markerColor};text-transform:uppercase;font-weight:700;">${d.status}</span></div>
+            <hr style="border:0;border-top:1px solid #e2e8f0;margin:8px 0;">
+            <div><b>DG :</b> ${d.dgText === 'DG ON' ? '<span style="color:#10b981;font-weight:700;">ON</span>' : '<span style="color:#ef4444;font-weight:700;">OFF</span>'}</div>
+            <div><b>${d.ignition==1?'DG ON Time':'DG OFF Time'} :</b><br><span style="color:#475569;">${ignitionTime !== '-' ? new Date(ignitionTime).toLocaleString() : '-'}</span></div>
+            <div><b>Motion :</b> ${d.motionText==='Moving'?'<span style="color:#f59e0b;">Moving</span>':'<span style="color:#64748b;">Stopped</span>'}</div>
+            <div><b>Voltage :</b> <span style="color:#0ea5e9;font-weight:700;">${parseFloat(d.adc1||0).toFixed(2)} V</span></div>
+            <div><b>Alarm :</b> <span style="color:#f43f5e;">${alarmDisplay}</span></div>
+            <div><b>Battery :</b> ${d.battery}%</div>
+            <div><b>Nearest Site :</b> <span style="color:#7c3aed;font-weight:700;">${d.nearest_indus_id||'-'} (${d.nearest_distance_m||'-'} m)</span></div>
+            <div><b>Address :</b><br><span style="color:#475569;">${d.address||'N/A'}</span></div>
+        </div>`;
+
+        const marker = L.marker([lat, lon], { icon, zIndexOffset: zIndex }).bindPopup(popupContent);
+        marker.addTo(markerGroup);
+    });
+
+    if (validCoords.length > 0 && !hasSearch) map.fitBounds(validCoords, { padding: [30, 30] });
+    if (hasSearch) {
+        const matchCoords = deviceArray
+            .filter(d => d.name.toLowerCase().includes(searchLower))
+            .filter(d => !isNaN(parseFloat(d.lat)) && !isNaN(parseFloat(d.lon)) && parseFloat(d.lat) !== 0)
+            .map(d => [parseFloat(d.lat), parseFloat(d.lon)]);
+        if (matchCoords.length > 0) map.fitBounds(matchCoords, { padding: [60, 60] });
+    }
+}
+
+// ============================================================
+// MAIN DEVICE LOAD (unchanged)
+// ============================================================
+async function loadDevices() {
+    try {
+        const api = `/api/dg_device_latest_json/?client_id=${selectedClient}&state_id=${selectedState}&dist_id=${selectedDistrict}&cluster_id=${selectedCluster}`;
+        const response = await fetch(api);
+        const result = await response.json();
+
+        devices = [];
+        let total = 0, online = 0, offline_noncom = 0, moving = 0, dg_on = 0, dg_off = 0;
+
+        if (result.summary) {
+            total          = parseInt(result.summary.total_device) || 0;
+            online         = parseInt(result.summary.total_online) || 0;
+            offline_noncom = (parseInt(result.summary.total_offline)||0) + (parseInt(result.summary.total_unknown)||0);
+        }
+
+        if (result.data) {
+            const onlineDevices = result.data.filter(i => i.device_status === 'online');
+            dg_on   = onlineDevices.filter(i => i.ignition == 1).length;
+            dg_off  = onlineDevices.filter(i => i.ignition == 0).length;
+            moving  = onlineDevices.filter(i => i.motion == 1).length;
+        }
+
+        document.getElementById("statusTotal").innerHTML  = total;
+        document.getElementById("txtOnline").innerHTML    = online;
+        document.getElementById("txtMoving").innerHTML    = moving;
+        document.getElementById("txtOffline").innerHTML   = offline_noncom;
+        document.getElementById("txtDGOn").innerHTML      = dg_on;
+        document.getElementById("txtDGOff").innerHTML     = dg_off;
+        if (document.getElementById("txtDGTotal")) document.getElementById("txtDGTotal").innerHTML = dg_on + dg_off;
+        if (document.getElementById("movingCount")) document.getElementById("movingCount").innerHTML = moving;
+
+        if (result.data) {
+            result.data.forEach(item => {
+                let uiStatus = item.device_status || 'offline';
+                if (uiStatus === 'unknown' || uiStatus === 'Unknown') uiStatus = 'offline';
+                devices.push({
+                    id: item.deviceid, name: item.device_name,
+                    status: uiStatus, adc1: item.adc1 || 0,
+                    nearest_distance_m: item.nearest_distance_m || '', nearest_indus_id: item.nearest_indus_id || '',
+                    ignition_on_time: item.ignition_on_time || '', ignition_off_time: item.ignition_off_time || '',
+                    originalStatus: item.device_status, motion: item.motion,
+                    motionText: item.motion == 1 ? 'Moving' : 'Stopped',
+                    dgText: item.ignition == 1 ? 'DG ON' : 'DG OFF',
+                    ignition: item.ignition, battery: item.battery_level || 0,
+                    signal: item.rssi || 0, speed: item.motion == 1 ? 45 : 0,
+                    alarm: item.alarm || '', lastupdate: item.lastupdate || '',
+                    position_time: item.position_time || '', charge: item.charge || false,
+                    address: item.address || 'No Location', lat: item.lat || 0, lon: item.lon || 0
+                });
+            });
+        }
+
+        const alarmCounts = await fetchTodayAlarms(currentAlarmFilter);
+        const cSuccess = '#10b981', cDanger = '#f43f5e', cWarning = '#f59e0b';
+
+        if (statusChart) statusChart.destroy();
+        statusChart = new Chart(document.getElementById("statusChart"), {
+            type: 'doughnut',
+            data: { labels: ['Online','Offline / Non Com'], datasets: [{ data: [online, offline_noncom], backgroundColor: [cSuccess, cDanger], borderWidth: 0 }] },
+            options: { cutout: '72%', plugins: { legend: { display: false } } }
+        });
+
+        if (dgChart) dgChart.destroy();
+        dgChart = new Chart(document.getElementById("dgChart"), {
+            type: 'doughnut',
+            data: { labels: ['DG ON','DG OFF'], datasets: [{ data: [dg_on, dg_off], backgroundColor: [cSuccess, cDanger], borderWidth: 0 }] },
+            options: { cutout: '72%', responsive: true, maintainAspectRatio: true, plugins: { legend: { display: false } } }
+        });
+
+        if (alarmChart) alarmChart.destroy();
+        alarmChart = new Chart(document.getElementById("alarmChart"), {
+            type: 'doughnut',
+            data: { labels: ['Power Cut','Low Battery','Vibration'], datasets: [{ data: [alarmCounts.power_cut, alarmCounts.low_battery, alarmCounts.vibration], backgroundColor: [cDanger, cWarning, cSuccess], borderWidth: 0 }] },
+            options: { cutout: '72%', plugins: { legend: { display: false } } }
+        });
+
+        renderDevices();
+        initOrUpdateMap(devices);
+        await renderRecentActivity();
+
+    } catch(error) {
+        console.error(error);
+        document.getElementById("deviceList").innerHTML = `<div style="text-align:center;padding:50px;color:var(--danger);border:1.5px dashed var(--border);border-radius:16px;"><i class="fa-solid fa-circle-exclamation" style="font-size:28px;margin-bottom:12px;display:block;opacity:0.6;"></i>Failed to load device data.</div>`;
+    }
+}
+
+// ============================================================
+// RECENT ACTIVITY (unchanged logic)
+// ============================================================
+async function renderRecentActivity() {
+    const container = document.getElementById('recentActivityList');
+    try {
+        const url = `/api/recent_activity_json/?hours=12&client_id=${selectedClient}&state_id=${selectedState}&dist_id=${selectedDistrict}&cluster_id=${selectedCluster}`;
+        const response = await fetch(url);
+        const result = await response.json();
+        const devicesData = result.data || {};
+
+        if (!Object.keys(devicesData).length) {
+            container.innerHTML = `<div style="padding:30px;text-align:center;color:var(--text-muted);">No recent activity found</div>`;
+            return;
+        }
+
+        let html = '';
+        Object.values(devicesData).forEach(device => {
+            if (!device.events || !device.events.length) return;
+            const latest = device.events[0];
+            let icon = 'fa-circle-info', color = '#64748b', title = latest.event_type;
+            const type = latest.event_type.toLowerCase();
+            if (type.includes('ignitionon'))  { icon='fa-bolt'; color='#10b981'; title='DG ON'; }
+            else if (type.includes('ignitionoff')) { icon='fa-power-off'; color='#ef4444'; title='DG OFF'; }
+            else if (type.includes('moving'))      { icon='fa-truck-fast'; color='#03AED2'; title='Moving'; }
+            else if (type.includes('stopped'))     { icon='fa-circle-stop'; color='#f59e0b'; title='Stopped'; }
+
+            let tooltipHtml = '';
+            device.events.slice(0,5).forEach(ev => {
+                tooltipHtml += `<div class="tooltip-event"><span>${ev.event_type}</span><span>${new Date(ev.event_time).toLocaleTimeString()}</span></div>`;
+            });
+
+            html += `
+            <div class="activity-item">
+                <div class="activity-icon" style="background:${color}15;border:1px solid ${color}30;">
+                    <i class="fa-solid ${icon}" style="color:${color};font-size:15px;"></i>
+                </div>
+                <div class="activity-content activity-device">
+                    <div class="activity-title">${device.device_name}</div>
+                    <div class="activity-desc" style="color:${color};">${title}</div>
+                    <div class="activity-time">${timeAgo(latest.event_time)}</div>
+                    <div class="activity-tooltip">
+                        <div class="tooltip-title">Last 5 Events</div>
+                        ${tooltipHtml}
+                    </div>
+                </div>
+            </div>`;
+        });
+        container.innerHTML = html;
+    } catch(err) {
+        console.error(err);
+        container.innerHTML = `<div style="padding:30px;text-align:center;color:var(--danger);">Failed to load activity</div>`;
+    }
+}
+
+// ============================================================
+// RENDER DEVICES (enhanced row appearance)
+// ============================================================
+function renderDevices() {
+    let filtered = devices;
+    if (currentFilter !== 'all') {
+        if (currentFilter === 'online')   filtered = filtered.filter(d => d.originalStatus === 'online');
+        else if (currentFilter === 'moving')   filtered = filtered.filter(d => d.motion == 1);
+        else if (currentFilter === 'inactive') filtered = filtered.filter(d => d.originalStatus === 'offline' || d.originalStatus === 'unknown');
+    }
+    if (searchQuery) filtered = filtered.filter(d => d.name.toLowerCase().includes(searchQuery.toLowerCase()));
+
+    if (!filtered.length) {
+        deviceList.innerHTML = `<div style="text-align:center;padding:60px 20px;color:var(--text-muted);border:1.5px dashed var(--border);border-radius:20px;"><i class="fa-solid fa-inbox" style="font-size:40px;margin-bottom:14px;display:block;opacity:0.4;"></i><div style="font-size:15px;font-weight:600;margin-bottom:4px;">No devices found</div><div style="font-size:13px;opacity:0.7;">Try adjusting your filters or search query.</div></div>`;
+        return;
+    }
+
+    let html = '';
+    filtered.forEach((d, index) => {
+        let badge = '';
+        if (d.status === 'online') badge = `<div class="badge online"><div class="dot green"></div>Online</div>`;
+        else if (d.status === 'offline') badge = `<div class="badge offline"><div class="dot red"></div>Offline</div>`;
+        else badge = `<div class="badge unknown"><div class="dot gray"></div>Offline</div>`;
+
+        let dgBadge = d.dgText === 'DG ON'
+            ? `<div style="background:rgba(5,150,105,.1);color:#059669;padding:3px 10px;border-radius:6px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(5,150,105,.2);"><i class="fa-solid fa-bolt"></i> DG ON</div>`
+            : `<div style="background:rgba(220,38,38,.1);color:#e11d48;padding:3px 10px;border-radius:6px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(220,38,38,.2);"><i class="fa-solid fa-bolt"></i> DG OFF</div>`;
+
+        let motionBadge = d.motionText === 'Moving'
+            ? `<div style="background:rgba(217,119,6,.1);color:#d97706;padding:3px 10px;border-radius:6px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(217,119,6,.2);"><i class="fa-solid fa-route"></i> Moving</div>`
+            : `<div style="background:rgba(100,116,139,.1);color:#64748b;padding:3px 10px;border-radius:6px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:5px;border:1px solid rgba(100,116,139,.2);"><i class="fa-solid fa-pause"></i> Stopped</div>`;
+
+        let alarmDisplay = 'No Alarm';
+        if (d.alarm) {
+            const parts = d.alarm.split(',');
+            const unique = parts.filter((v,i,a) => a.indexOf(v) === i);
+            alarmDisplay = unique.map(a => a.charAt(0).toUpperCase() + a.slice(1)).join(', ');
+        }
+
+        const cleanAddress = d.address.replace(/\\n/g, ', ');
+        const safeTitleAddress = cleanAddress.replace(/"/g, '&quot;');
+        const nearestSite = d.nearest_indus_id || '-';
+
+        let ignitionTime = '-';
+        if (d.ignition == 1) ignitionTime = d.ignition_on_time  ? new Date(d.ignition_on_time).toLocaleString()  : '-';
+        else                  ignitionTime = d.ignition_off_time ? new Date(d.ignition_off_time).toLocaleString() : '-';
+
+        html += `
+        <div class="device-row">
+            <div class="col-index flex justify-center">
+                <div class="index-badge">${index + 1}</div>
+            </div>
+
+            <div class="col-device">
+                <div class="font-semibold text-truncate" style="font-size:14px;color:var(--text-primary);margin-bottom:4px;">
+                    <i class="fa-solid fa-microchip" style="color:var(--success);margin-right:5px;font-size:11px;"></i>${d.name}
+                </div>
+                <div class="col-status">${badge}</div>
+            </div>
+
+            <div class="col-motion text-xs">${motionBadge}</div>
+
+            <div class="text-xs" style="color:var(--text-muted);">
+                <i class="fa-solid fa-bolt" style="color:#f59e0b;margin-right:3px;"></i>Voltage: <strong>${parseFloat(d.adc1||0).toFixed(2)} V</strong>
+            </div>
+
+            <div class="col-time text-xs" style="color:var(--text-secondary);">
+                <div class="col-dg text-xs mb-1">${dgBadge}</div>
+                <div class="text-truncate" style="margin-top:4px;">
+                    <i class="fa-solid fa-clock" style="color:#f59e0b;margin-right:3px;"></i>${timeAgo(ignitionTime)}
+                </div>
+            </div>
+
+            <div class="col-battery text-sm" style="color:var(--text-secondary);">
+                <div style="margin-bottom:3px;">
+                    <i class="fa-solid fa-battery-half" style="color:var(--success);margin-right:3px;"></i><strong>${d.battery}%</strong>
+                </div>
+                <div class="text-xs">${d.charge ? `<span style="color:var(--success);"><i class="fa-solid fa-bolt"></i> Charging</span>` : `<span style="color:var(--danger);"><i class="fa-solid fa-plug-circle-xmark"></i> Not Charging</span>`}</div>
+            </div>
+
+            <div class="col-signal text-sm" style="color:var(--text-secondary);">
+                <i class="fa-solid fa-signal" style="color:var(--accent);margin-right:3px;"></i>${d.signal}
+            </div>
+
+            <div class="col-time text-xs" style="color:var(--text-secondary);">
+                <div class="text-truncate">
+                    <i class="fa-solid fa-clock" style="color:var(--warning);margin-right:3px;"></i>Updated ${timeAgo(d.lastupdate)}
+                </div>
+                <div class="mt-1 text-truncate" style="color:var(--text-muted);">${d.lastupdate ? new Date(d.lastupdate).toLocaleString() : ''}</div>
+            </div>
+
+            <div class="col-alarm text-xs" style="color:var(--text-secondary);">
+                <div class="text-truncate" title="${alarmDisplay}">
+                    <i class="fa-solid fa-bell" style="color:var(--danger);margin-right:3px;"></i>${alarmDisplay}
+                </div>
+            </div>
+
+            <div class="col-address text-xs" style="color:var(--text-secondary);">
+                <div class="address-cell" title="${safeTitleAddress}">
+                    <i class="fa-solid fa-location-dot" style="color:var(--danger);margin-right:3px;"></i>${cleanAddress}
+                </div>
+            </div>
+
+            <div class="col-address text-xs" style="color:var(--text-secondary);">
+                <i class="fa-solid fa-location-crosshairs" style="color:#0ea5e9;margin-right:3px;"></i>
+                <strong>Nearest:</strong> ${nearestSite}
+            </div>
+        </div>`;
+    });
+
+    deviceList.innerHTML = html;
+}
+
+// ============================================================
+// FILTER & SEARCH (unchanged)
+// ============================================================
+function setFilter(filter, btn) {
+    currentFilter = filter;
+    document.querySelectorAll('.filter-buttons .btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    renderDevices();
+}
+
+function searchDevices(q) {
+    searchQuery = q;
+    renderDevices();
+}
+
+// Map search with marker highlight
+document.getElementById('mapSearchInput').addEventListener('keyup', function(e) {
+    initOrUpdateMap(devices, e.target.value);
+});
+
+// ============================================================
+// INIT
+// ============================================================
+window.addEventListener('DOMContentLoaded', async () => {
+    await loadSavedFilters();
+    await loadDevices();
+    await loadDGDashboard();
+    renderActiveFilters();
+});
+</script>
+{% endblock %}
